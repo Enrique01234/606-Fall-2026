@@ -1,0 +1,537 @@
+---
+title: "606 Lab 7"
+author: "Enrique Delamonica"
+date: "2026-10-20"
+output: html_document
+---
+## Preliminaries
+These are a few commands to include the libraries and data to be used. I find it useful to  see the errors and allow RMarkdown to continue knitting when there are errors. Thus, I included "error = TRUE".
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, error = TRUE)
+```
+
+These are the libraries I am likely to need.
+
+```{r libraries}
+library(tidyverse)
+library(dplyr)
+library(ggplot2)
+library(openintro)
+library(infer)
+```
+
+
+These are the data for the exercise.
+
+```{r}
+data('yrbss', package='openintro')
+```
+
+```{r}
+?yrbss
+```
+
+
+
+## Exercise 1: What are the cases in this data set? How many cases are there in our sample?
+
+Following the instructions, I use the glimpse command
+```{r}
+glimpse(yrbss)
+```
+
+There are 13,583 observations in this data frame. Each observation is a student in high school (between 9th and 12th grade).
+
+## Exercise 2: How many observations are we missing weights from?
+
+As suggested in the exercise instructions, I use the summarize command
+```{r}
+summary(yrbss$weight)
+```
+
+In the last column, we can see there are 1,004 NAs, i.e. students without data about their weight.
+
+The weight is in kilograms, with a mean of almost 68 kg and a median of a bit over 64 kg.
+
+Half of the students in the sample weight between 56.25 and 76.2 kg, as determined by the first and third quartiles, respectively. This information yields an Inter Quartile Range (IQR) of 19.95 kg.
+
+The student with the least weight reports a weight of slightly less than 30 kg. This looks like an extreme case, as it is slightly below the 5th percentile  for girls 12 years of age (the youngest student in the sample, see below) according to the Center for Disease Control growth charts for girls in the United States (https://www.cdc.gov/growthcharts/data/set1clinical/cj41c022.pdf). However, it is plausible. 
+
+Applying the concept that an outlier is outside of the whiskers of the box plot (and given the lower whisker extends to 1.5 times the IQR below the first quartile), this value would not be considered an outlier. The IQR is almost 20 kg, so the whisker would be 30 kg below 56 kg (the first quartile), which is 26 kg. The student's weight of 29kg would not be considered an outlier. 
+
+```{r}
+summary(yrbss$age)
+```
+
+At the other end of the distribution the situation is different. While obesity is a problem among teenagers in the U.S., a maximum value of 180 kg means that student weights almost three times as much as the median student. Also, according the CDC growth charts (https://www.cdc.gov/growthcharts/data/set1clinical/cj41c021.pdf), 95% of 20 year old males in the US weight less than 95 kg. This student is at twice this weight, raising the hypothesis there could be an error in measurement (for example the weight is measured in pounds, which would still leave the student among the top of the distribution for boys, the distribution for girls has lower values for height and weight for all ages)
+
+A histogram can help visualize if the extreme weight could be consider a measurement error. For the bins, I choose a width of 4.
+
+```{r}
+ggplot(yrbss, aes(x = weight)) +
+     geom_histogram(binwidth = 4)
+```
+
+The histogram is not symmetrical. It shows the 50% of the distribution between 56.25 kg and 76.2 kg. The 25% of observations below 56.25 kg (the first quartile), are not too far below 50 kg. However, the 25% of the observations above 76.2 kg (the third quartile) are spread out. There are several observations above the 100 kg mark, which is above the 95th percentile. 
+
+Going back to the formula to determine outliers, the upper whisker would be 30 kg above the third quartile (76 kg). Thus, observations above 106 kg could be considered outliers.
+
+Perhaps the confusion between pounds and kilograms happened in many cases.
+
+
+## Exercise 3: Make a side-by-side boxplot of physical_3plus and weight. Is there a relationship between these two variables? What did you expect and why?
+
+First, as per the exercise instructions, I create the new variable "physical_3plus". It is a binary variable which separates students who were physically active for at least 60 minuets three days (or more) out the seven days prior to the survey from the rest of the students. 
+
+```{r}
+yrbss <- yrbss |> 
+  mutate(physical_3plus = ifelse(yrbss$physically_active_7d > 2, "yes", "no"))
+```
+
+Then I create two box plots with the weight distribution. One is for the students who were physically active for at least 60 minutes three days (or more) out the seven days prior to the survey. The other one is for the rest of the students.  
+
+
+```{r}
+ggplot(yrbss, aes(x = physical_3plus, y = weight)) + 
+  geom_boxplot()
+```
+
+Although not necessary, I eliminate the NAs to concentrate on the two groups (with data, whether "no" and "yes" on three or more days of physical activity for at least 60 minutes during the seven days prior to the survey. I do this in a new data frame (yrbss2). Also, the presence of NAs seems to prevent properly calculating the confidence intervals (in later exercises), so it is useful to remove them now and continue working with this slightly smaller data frame.
+
+
+```{r}
+yrbss2<-yrbss|>
+filter_out(is.na(physical_3plus))
+```
+
+
+
+```{r}
+ggplot(yrbss2, aes(x = physical_3plus, y = weight)) + 
+  geom_boxplot()
+```
+
+The distribution of weight is very similar for both groups of students.
+
+It is not just that the medians are very close to each other, the IQR are very similar too. Also, both distributions are asymmetrical and may contain outliers.
+
+In the graph a very small difference can be observed for the median. Following the instructions, we can also calculate the means and see of they are the same or not.
+
+
+```{r}
+yrbss2 |>
+  group_by(physical_3plus) |>
+  summarise(mean_weight = mean(weight, na.rm = TRUE))
+```
+
+
+There does not seem to be a difference in weight according to the level of exercise (measured by the days of physical activity of at least 60 minutes). Thus, there seems to be no relationship between these two variables.
+
+## Exercise 4: Are all conditions necessary for inference satisfied? Comment on each. You can compute the group sizes with the summarize command above by defining a new variable with the definition n().
+
+According to the textbook (Diez et al., OpenItro Statistics, p. 251), the random sample guarantees the observations are independent. Thus, the first condition is satisfied.
+
+The second one is normality. Satisfying this condition depends on the sample size. As this sample is way above the rule of thumb threshold of 30 (see below that this is the case even for sub-groups of the sample), satisfying the conditions hinges on the presence of extreme outliers (written with italics for emphasis on p. 251 of the textbook Diez et al., OpenItro Statistics, p. 251). 
+
+In this case there are certainly outliers for weight. However, very few out of thousands of observations could be considered extreme. 
+
+Also to check sample sizes:
+
+```{r}
+yrbss2 |>
+  group_by(physical_3plus) |>
+  summarise(group_size = n())
+```
+
+Both groups easily surpass the sample size condition, as stated above.
+
+## Exercise 5: Write the hypotheses for testing if the average weights are different for those who exercise at least times a week and those who don’t.
+
+
+H0. Mean weight of students who exercised for at least 60 minutes three or more days out of the last 7 days =  Mean weight of students who exercised for at least 60 minutes two days or less out of the last 7 days
+
+H1. Mean weight of students who exercised for at least 60 minutes three or more days out of the last 7 days =/=  Mean weight of students who exercised for at least 60 minutes two days or less out of the last 7 days
+
+
+## Exercise 6: How many of these null permutations have a difference of at least obs_stat?
+
+In order to test the hypothesis in the previous exercise, according to the instructions, a new data frame "obs_diff") needs to be created.
+
+```{r}
+obs_diff <- yrbss2 |>
+  drop_na(physical_3plus) |>
+  specify(weight ~ physical_3plus) |>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+```{r}
+obs_diff
+```
+
+This value means that the observed difference between students who exercised for at least 60 minutes 3 or more days out of the last 7 days and thosw who exercised two days or less is 1.77 kg in the sample.
+
+Then, the hypothesis can be tested with:
+
+```{r}
+set.seed(11358)
+null_dist <- yrbss2 |>
+  drop_na(physical_3plus) |>
+  specify(weight ~ physical_3plus) |>
+  hypothesize(null = "independence") |>
+  generate(reps = 1000, type = "permute")|>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+The histogram showing the null distribution of the 1,000 simulated differences can be obtained with:
+
+```{r}
+ggplot(data = null_dist, aes(x = stat)) +
+  geom_histogram()
+```
+
+The histogram is centered around near 0 as it is based on the hypothesis of no difference being true. 
+
+The summary statistics for these simulated differences can be calculated with:
+
+```{r}
+null_dist|>
+ summary(stat)
+```
+
+Whether looking at the histogram or the summary statistics table, it can be observed that, under the assumption there is no difference (the null hypothesis in the test), it is unlikely to observe a difference of 1.77 kg.
+
+Additionally, with a maximum of 0.93 kg, there is no permutation showing a difference of 1.77 kg or more.
+
+This can also be corroborated calculating the p value. Following the instructions of the exercise
+
+```{r}
+null_dist |>
+  get_p_value(obs_stat = obs_diff, direction = "two_sided")
+```
+
+## Exercise 7: Construct and record a confidence interval for the difference between the weights of those who exercise at least three times a week and those who don’t, and interpret this interval in context of the data. 
+
+A confidence interval, using the bootstrap method, is constructed, the same way as it was done for the previous Lab.
+
+```{r}
+set.seed(11358)
+ yrbss2 |>
+   specify(weight ~ physical_3plus) |>
+   generate(reps = 1000, type = "bootstrap") |>
+   calculate(stat = "diff in means", order = c("yes", "no")) |>
+   get_ci(level = 0.95)
+```
+
+This confidence interval does not include the value zero. Thus, we reject the null hypothesis that difference is zero. This result is consistent with the one in the previous exercise. 
+
+In other words, in spite of the box plots above showing very similar distributions of weight among students who exercise and students who do not as well as the numerically small difference in the mean, a proper hypothesis test and the confidence interval of the differences indicate we can reject the hypothesis the means are equal. Nevertheless, whether a difference of a kilogram or two (the observed difference is 1.77 kg) is substantive or meaningful is a different question (see also Exercise 12).  
+
+## Exercise 8: Calculate a 95% confidence interval for the average height in meters (height) and interpret it in context.
+
+As we are dealing with a new variable, I explore its median and spread as well as a histogram visualizing its distribution.
+
+```{r}
+  summary(yrbss2$height)
+```
+
+
+
+```{r}
+ggplot(yrbss2, aes(x = height)) +
+     geom_histogram()
+```
+
+The shape of the histogram is peculiar. It is seems bimodal (although the modes are not exactly of equal value, they are close). This could be due to boys and girls being together in the sample while we know (see above for weight) that boys are, on average, taller.  It could also be due to "heaping", i.e. measurement to be clustered about round values.
+
+In order to explore these hypotheses, I filter the data frame to do separate plots from two different data frames (called yrbssgirls and yrbssboys)
+
+```{r}
+yrbssgirls<- yrbss2|>
+ filter(gender == "female")
+```
+
+and
+
+```{r}
+yrbssboys<- yrbss2|>
+ filter(gender == "male")
+```
+
+The sum of the observations in yrbssgirls and yrbssboys data frames is less than the total in yrbss2 (6,526 + 6,773 = 13,299, not 13,310) as it can be seen in the environment pane. The reason is there are 11 NAs for the variable gender)
+
+```{r}
+summary(yrbss2$gender)
+```
+
+Then I obtain the two histograms
+
+```{r}
+ggplot(yrbssboys, aes(x = height)) +
+     geom_histogram()
+```
+
+For boys, the distribution of height is roughly symmetrical. However, there seems to be "heaping". The bin at 1.8 m has about double the number of cases than the one before and after it.
+
+
+
+```{r}
+ggplot(yrbssgirls, aes(x = height)) +
+     geom_histogram()
+```
+
+For girls, the histogram is very strange. While it is also roughly symmetrical, there is a gap right in the middle of the distribution, where most of the observations should be. Nevertheless, given it is centered almost at 1.6 m and there are many boys with that height, it seems reasonable to  that the double peak in the histogram for all the students is due to mixing boys and girls.
+
+In any case, this is an aside. It is not the point of the exercise (but it seems interesting).
+
+The next step is to calculate the confidence interval. A bootstrap method is applied. 
+
+```{r}
+set.seed(11358)
+ yrbss2 |>
+   specify(response = height) |>
+   generate(reps = 1000, type = "bootstrap") |>
+   calculate(stat = "mean") |>
+   get_ci(level = 0.95)
+```
+ 
+By construction, the confidence interval is around the mean (please, see above, the mean is 1.691 m).
+
+It is also, very narrow. Given the large sample size, nevertheless, it seems the estimate is quite accurate. According to the Center for Disease Control growth charts for girls in the United States (https://www.cdc.gov/growthcharts/data/set1clinical/cj41c022.pdf), the average height of a 16 years old girl should be almost 1.69 m. In order to provide context, I am using 16 years of age as it is the median for this group of students. Also, the growth charts are difficult to read with this level of precision (two decimal points). Nevertheless, the results are very reasonable given the information in the growth charts.  
+
+
+## Exercise 9: Calculate a new confidence interval for the same parameter at the 90% confidence level. Comment on the width of this interval versus the one obtained in the previous exercise.
+
+The confidence interval, at 90% confidence is calculated as in the previous exercise, using the bootstrap method.
+
+```{r}
+set.seed(11358)
+ yrbss2 |>
+   specify(response = height) |>
+   generate(reps = 1000, type = "bootstrap") |>
+   calculate(stat = "mean") |>
+   get_ci(level = 0.9)
+```
+
+This a narrower interval than in the previous exercise. However, the difference is noticeable only by the fourth decimal (apologies, I was not able to show so many decimals when knitting).
+
+The reason is that it accepts a larger possibility of error (of not including the real mean across many repetitions). A wider confidence interval, such as the one in the previous exercise, is more likely to capture the real population parameter.
+
+## Exercise 10: Conduct a hypothesis test evaluating whether the average height is different for those who exercise at least three times a week and those who don’t.
+
+One way to test this hypothesis is if the confidence interval includes the 0.
+
+```{r}
+set.seed(11358)
+ yrbss2 |>
+    specify(height ~ physical_3plus) |>
+    generate(reps = 1000, type = "bootstrap") |>
+   calculate(stat = "diff in means", order = c("yes", "no")) |>
+   get_ci(level = 0.95)
+```
+
+In this case it seems the difference may be statistically significant, given the confidence interval does not include 0. Nevertheless, a proper hypothesis test is needed. 
+
+Reproducing the steps above, I first calculate (in a new data frame called obs_diff_h) the empirically observed difference in means in heights in the sample.
+
+
+```{r}
+obs_diff_h <- yrbss2 |>
+  drop_na(physical_3plus) |>
+  specify(height ~ physical_3plus) |>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+The observed difference in means between students who exercise and those who do not, in the sample, is:
+
+```{r}
+obs_diff_h
+```
+
+This value means that the observed difference in height between students who exercise and those who do not is 3.76 cm, in the sample.
+
+Then, I create a new data frame called null_dist_h to test the hypothesis there is no difference in means  with:
+
+```{r}
+set.seed(11358)
+null_dist_h <- yrbss2 |>
+  drop_na(physical_3plus) |>
+  specify(height ~ physical_3plus) |>
+  hypothesize(null = "independence") |>
+  generate(reps = 1000, type = "permute")|>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+A histogram showing the distribution of these 1,000 simulated differences can be obtained with:
+
+```{r}
+ggplot(data = null_dist_h, aes(x = stat)) +
+  geom_histogram()
+```
+
+The summary statistics for these simulated differences can be calculated with:
+
+```{r}
+null_dist_h|>
+ summary(stat)
+```
+
+Looking at the histogram it is easy to notice the simulated differences in mean are very close to zero. The vast majority of them are within 4 millimeters of zero, casting doubt on the probability to empirically observe a difference of 3.7 cm  under the null hypothesis. Moreover, in the summary statistics table, it can be observed that, under the assumption there is no difference in means, it is unlikely to observe a difference of 3.7 cm, given the third quartile is at 0.127 cm (1.273e-03 in meters), which is difficult to see in the histogram. 
+
+Moreover, as in the exercise above, this can also be corroborated calculating the p value.
+
+```{r}
+null_dist_h |>
+  get_p_value(obs_stat = obs_diff_h, direction = "two_sided")
+```
+
+The p value of the test is 0. This means we reject the null hypothesis of equality between the two means (i.e. of students who exercise regularly and those who do not).
+
+## Exercise 11: Now, a non-inference task: Determine the number of different options there are in the dataset for the hours_tv_per_school_day.
+
+The count command automatically shows the categories for the variable "hours_tv_per_school_day" together with how many observations are in each of them. In this case, the full yrbss data frame can be used.
+
+
+```{r}
+yrbss |>
+  count(hours_tv_per_school_day)
+```
+
+There are seven eight categories (not counting the almost 338 cases of no data). Adding across all the rows, including the NAs, the tibble does include all 13,583 observations in the yrbss data frame.
+
+While almost 30% of the students (4,008 out of 13,583) do not typically watch TV or watch less than an hour on a school night, almost 20% do watch 4 or more hours of TV those nights.
+
+
+## Exercise 12: Come up with a research question evaluating the relationship between height or weight and sleep. Formulate the question in a way that it can be answered using a hypothesis test and/or a confidence interval. Report the statistical results, and also provide an explanation in plain language. Be sure to check all assumptions, state your α  level, and conclude in context.
+
+
+The hypothesis to be tested is whether students who sleep longer have higher weight than students who sleep less. The rationale is that students who sleep less are more active, which leads to less weight gain.
+
+First, the count is used to explore the categories for the variable "school_night_hours_sleep".
+
+
+```{r}
+yrbss |>
+  count(school_night_hours_sleep)
+```
+
+The distribution is roughly symmetrical around the mode (7 hours of sleep). There are some extreme cases (less than 5 and nore than 10 hours). However, those two categories combined amount to roughly the number of NAs (1,281 and 1,248 respectively),
+
+As it will be handy to avoid the NAs later on, I filter them out and create a new data frame called yrbss_hours.
+
+```{r}
+yrbss_hours<-yrbss|>
+filter_out(is.na(school_night_hours_sleep))
+```
+
+The difference in the number of observations between yrbss and yrbss_hours is 1,248. The NAs were properly filtered.
+
+As stated above, I will explore the difference in weights among students who sleep less or more hours per school night.
+
+```{r}
+ggplot(yrbss_hours, aes(x = school_night_hours_sleep, y = weight)) + 
+  geom_boxplot()
+```
+
+There does not seem to be much of a difference across categories. However, the graph may be deceiving. The categories are not ordered sequentially because for students that sleep less than 5 or more than 10 hours, the label is not a proper number. Thus, I will create two groups, those who sleep more and those who sleep less on school nights.
+
+Moreover, in order to try to bring out the differences more starkly, I will also drop the students in the middle of the distribution (those who typically sleep 7 hours on school nights).
+This is done in a new data frame called NS.
+
+
+```{r}
+NS<-yrbss_hours|>
+filter_out(school_night_hours_sleep == "7")
+```
+
+This data frame has 3,461 less observations than yrbss_hours, indicating the filtering worked.
+
+Next I create a new variable counting as "yes" students who sleep more than 7 hours and "no" the students who sleep less than 7 hours.
+
+```{r}
+NS <- NS |> 
+  mutate(sleepmore = ifelse(school_night_hours_sleep > 7, "yes", "no"))
+```
+
+
+```{r}
+NS |>
+  count(sleepmore)
+```
+
+Consequently, the hypothesis test boils down to:
+
+H0. Mean weight of students who typically sleep more than seven hours on a school night =  Mean weight of students  who typically sleep less than seven hours on a school night
+
+H1. Mean weight of students who typically sleep more than seven hours on a school night =/=  Mean weight of students  who typically sleep less than seven hours on a school night
+
+In terms of the conditions of independence and normality, as the variable weight is the same one that was analyzed above, the same results apply. Independence is satisfied via the random sampling process. There are some outliers but a lot of observations and not all outliers are extreme, which may temper their impact.
+
+Now the box plot can be constructed again, using these two groups of students based on the number of hours they typically sleep on a school night.
+
+
+```{r}
+ggplot(NS, aes(x = sleepmore, y = weight)) + 
+  geom_boxplot()
+```
+
+Even with these groupings, it seems there is not much of a difference in weight among students who sleep more or less on school nights, although students who sleep more seem to have slightly less weight. Thus, a proper hypothesis test is carried out. 
+
+Reproducing the steps above, I first calculate (in a new data frame called obs_diff_sleepwieght) the empirically observed difference in weights in the sample.
+
+
+```{r}
+obs_diff_sleepweight <- NS |>
+  drop_na(sleepmore) |>
+  specify(weight ~ sleepmore) |>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+The observed difference in the sample is:
+
+```{r}
+obs_diff_sleepweight
+```
+
+This value means that, in the sample, students who sleep more have lower weight than those who sleep less. The observed difference is 1.7 Kg.
+
+Then, the hypothesis can be tested (creating a new data frame called null_sleepweight) with:
+
+```{r}
+set.seed(11358)
+null_sleepweight <- NS |>
+  drop_na(sleepmore) |>
+  specify(weight ~ sleepmore) |>
+  hypothesize(null = "independence") |>
+  generate(reps = 1000, type = "permute")|>
+  calculate(stat = "diff in means", order = c("yes", "no"))
+```
+
+A histogram showing the distribution of these 1,000 simulated differences can be obtained with:
+
+```{r}
+ggplot(data = null_sleepweight, aes(x = stat)) +
+  geom_histogram()
+```
+
+The summary statistics for these simulated differences can be calculated with:
+
+```{r}
+null_sleepweight|>
+ summary(stat)
+```
+
+Looking at the histogram it is easy to see that the difference of -1.7 kg would be unlikely under the null hypothesis. There are very few cases below -1.0 kg.
+
+Additionally, in the summary statistics table, it can be observed that, under the assumption there is no difference, it is unlikely to observe a difference of -1.7 kg, given the minimum value is at -1.3 kg, which is consistent but more precise than the histogram. 
+
+Moreover, as in the exercise above, this can also be corroborated calculating the p value with an alpha of 0.05.
+
+```{r}
+null_sleepweight |>
+  get_p_value(obs_stat = obs_diff_sleepweight, direction = "two_sided")
+```
+
+The p value of the test is 0. This means we reject the null hypothesis. In other words, the average weight of students who typically sleep more or less than 7 hours on school nights differ. However, it seems to be higher for those students who sleep less. Perhaps a one-sided test should be carried out. 
+
+In the class for the Foundations of Inference we discussed the difference between statistical and practical significance (see also Exercise 7 above). I have also found out that in public health they make the same point by distinguish between statistical and clinical significance (see Shreffler and Huecker, "Hypothesis Testing, P Values, Confidence Intervals, and Significance", at https://www.ncbi.nlm.nih.gov/books/NBK557421/), Thus, it is is possible that in this case, the difference in mean weight between students who sleep less or more than seven hours is statistically significant but not practically significant.  
