@@ -1,0 +1,1160 @@
+---
+title: "Inequalities"
+author: "Enrique Delamonica"
+date: "2026-12-08"
+output: html_document
+---
+
+## Abstract
+Two concurrent elements motivate the exercises presented here. One, substantive, element is related to my work. I do research on inequalities affecting children worldwide. Thus, although I originally envisioned working on inequalities affecting children, the challenges with the data prompted me to explore determinants of income inequalities across the world. The second element pertains to my learning objectives. I want to go beyond simple linear models. Thus, I have explored various models for the analysis: ordinary multivariate regressions, with interaction effects, and logistic regressions.
+
+This is an observational study, based on publicly available data at the national level. I was able to find a reasonable, univariate model explaining three quarters of the variation of the proportion of the population with income below 50 percent of the median of national income.  The predictor variable in this model is the impact of fiscal taxes and transfers on the Gini index. Two additional models, one introducing interaction effects and the other one a logistic regression, also explain roughly the same percentage of the variation of the income distribution variable. A fourth model is non-linear, it is a logistic regression. The variable measuring the impact of redistributive policies is present in all of these models too. Depending on the slope of each model the impact is between 0.6 and 1.6. I.e. a change of a unit in the difference between the pre-and post-fiscal policy Gini Index increases the share of the population living below half of the median of national income by 0.6 - 1.6 percentage points. However, the coefficient in the logistic regression is not a slope. Thus, it cannot be compared directly with the other coefficients. Some conclusions and possibilities for further work are offered in the conclusions.
+
+
+## 1. Introduction
+
+Two concurrent elements motivate the exercises presented here. One, substantive, element is related to my work. I do research on inequalities. These are  not only income inequalities but other inequalities, from child poverty to gender discrimination. Thus, although I originally envisioned working on inequalities affecting children, the challenges with the data prompted me to explore determinants of income inequalities across the world (the data are described in section 2). 
+
+The second element pertains to my learning objectives. I want to go beyond simple linear models. Thus, I have explored various models for the analysis: ordinary multivariate regressions,  with interaction effects, and logistic regressions (section3).  
+
+This is an observational study, based on publicly available data at the national level. Some conclusions and possibilities for further work are offered in the conclusions (section 4).
+
+
+
+## 2. Set up: describing and getting data
+
+The set up of RStudio and the libraries are presented first.
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, error = TRUE)
+```
+
+```{r libraries}
+library(tidyverse)
+library(openintro)
+library(infer)
+library(GGally)
+```
+
+### 2.1 Describing the data 
+
+All the data come from the United Nations Statistical Division Sustainable Development Goals (SDGs) Database (https://unstats.un.org/sdgs/dataportal/database). The data were downloaded from there in Excel files. They were slightly cleaned up and converted to CSV files, which were placed in my GitHub repository (which is publicly available).
+
+The variables, the outcome I am interested in and the nine potential predictors, are described next.
+
+### 2.2 Getting the data
+#### 2.2.1 The variable to be predicted (the response or dependent variable)
+
+The outcome I explore is the proportion of people living below 50 per cent of median income (SDG 10.2.1). For it and the potential predictors, I find it useful to use the information and definitions in the SDG Database metadata:  "The indicator is measured using per capita welfare measure of consumption or income. The indicator is calculated by estimating the share of the population in a country living on less than 50% of median of the national distribution of income or consumption, as estimated from survey data." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?10.2.1-SI_POV_50MI)
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Prop%20Pop%20living%20below%20half%20of%20Median%20Income.csv"
+```
+
+The raw data from GitHub are converted into a data frame. 
+
+```{r}
+Below_median <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+At this stage, I look at the number of unique countries (130) and the number of rows/observations (1475).
+
+As they are different, it means there are multiple years for each country. Thus, I group by country to pick up the most recent year with data. Then, from all observations per country, only the most recent one is kept. I.e. only one observations per country (the most recent one) is kept.
+```{r}
+Below_median_recent<- Below_median|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+This data frame has 130 unique countries. However, some of the data are old.
+
+Thus, I select only "recent" data, i.e. from 2018 onwards.
+```{r}
+Below_median_latest<- Below_median_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+Now there are 103 observations in the data frame.
+
+
+Both a summary of the variable "Below50M"(the share peersons with income below half of the median national income) and a histogram are explored. 
+
+```{r}
+summary(Below_median_latest$Below50M)
+```
+
+Out of 103 countries, the average and the median share of people living on less than 50% of median income ranges from a maximum of 25.1 per cent to 3.1 per cent.
+
+It should be pointed out, the average is not weighted by the population size of the countries. This is alright as it gives a sense of the "typical country", just as the median does. It does not represent what happens to the world population. 
+
+```{r}
+ggplot(data = Below_median_latest, aes(x = Below50M)) +
+  geom_histogram(binwidth = 1)+
+  xlab("Proportion of people below half of median") +
+  ylab("Number of countries")+
+  labs(title = "Fig. 1. Distribution of population with low income")
+```
+
+Given the low average and median, and that the share of the population cannot be negative, it is not surprising the distribution is a bit lopsided. Nevertheless, it is not very skewed. It is also a bit choppy. I have tried smaller bins (and it became much choppier) as well as larger bins (which were too packed and prevented  a good visualization). It should be pointed out that the extremely low values (less than 5 per cent of the population with income below half of the national median) occurs in several countries.
+
+Next, I carry out the same steps (minus the descriptive graphics) for all nine potential predictors.
+
+#### 2.2.2 The predictors
+As stated above, all the potential predictors come from the SDG Database. Some of them capture government policies (e.g. legislation promoting gender equality or public spending on social sectors to benefit poor populations) while other ones capture outcomes that are likely to be associated with income inequality (e.g. the share of income from labor in total income or populations living in slum areas). In what follows, each one is introduced along with the variable name in the data frames. Their definition, from the SDG Database metadata, is included in each of them. 
+
+Fiscal impact (variable name: RedrF)
+
+This potential predictor measures how much equitable income distribution is due to fiscal policy (taxes and transfers). The impact on the distribution of income of fiscal polices is  measured as the difference in the Gini Index, a common measure of income distribution, before and after taxes and transfers (SDG 10.4.2).
+"The Redistributive Impact of Fiscal Policy indicator is defined as the Gini Index of pre-fiscal per capita (or equivalized) income less the Gini Index of post-fiscal per capita (or equivalized) income." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?10.4.2-SI_DST_FISP)
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Impact%20of%20fiscal%20policy.csv"
+```
+
+
+```{r}
+Fiscal <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+Fiscal_recent<- Fiscal|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+```{r}
+Fiscal_latest<- Fiscal_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+There are 51 countries in this data frame.
+
+Labor share (variable name: Labsh)
+
+This potential predictor measures the proportion of total national income accruing to workers (SDG 10.4.1). "Labour share of Gross Domestic Product (GDP) is the total compensation of employees and the labour income of the self-employed given as a percent of GDP, which is a measure of total output." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?10.4.1-SL_EMP_GTOTL)
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Labour%20Share%20of%20GDP.csv"
+```
+
+
+```{r}
+Labshare <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+Labshare_recent<- Labshare|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+By looking at the data from the environment pane (which then is shown in a tab in the source pane), I can see the oldest data are from 2022. Thus, the next step is not really needed. Nevertheless, for completeness, I include it.  
+```{r}
+Labshare_latest<- Labshare_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+The data frame has 83 countries.
+
+Discrimination (variable name: Discrim)
+
+This potential predictor refers to people who report having been discriminated against (SDG 10.3.1). "This indicator is defined as the proportion of the population (adults) who self-report that they personally experienced discrimination or harassment during the last 12 months based on ground(s) prohibited by international human rights law" (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?10.3.1-VC_VOV_GDSD)
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Prop%20Pop%20having%20felt%20being%20discriminated.csv"
+```
+
+
+```{r}
+Discr <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+Discr_recent<- Discr|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+This variable presented a big problem. There are 59 unique country names but 118 observations in the data frame. I explored directly in SDG database. They have duplicates (I plan to send a message to mention this to SDG colleagues).
+
+I fixed the data frame using the distinct command (which I found in:
+https://r-statistics.co/dplyr-distinct-in-R.html)
+
+```{r}
+Discr_recentB<- Discr_recent|>
+   distinct()
+```
+
+
+```{r}
+Discr_latest<- Discr_recentB|>
+      filter(TimePeriod >= 2018)
+```
+
+This data frame has 56 countries.
+
+Proportion of urban population living in slums (variable name: slums)
+
+This potential predictor measures the proportion of people in cities who live in  slums (SDG 11.1.1). International agreements exist to differentiate and define inadequate housing, informal settlements and slums. For the latter:
+
+"The agreed definition classified a ‘slum household’ as one in which the inhabitants suffer one or more of the following ‘household deprivations’:
+
+Lack of access to improved water source,
+
+Lack of access to improved sanitation facilities,
+
+Lack of sufficient living area,
+
+Lack of housing durability and,
+
+Lack of security of tenure." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?11.1.1-EN_LND_SLUM)
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Prop%20Pop%20in%20Slums.csv"
+```
+
+
+```{r}
+Prop_slums <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+Prop_slums_recent<- Prop_slums|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+```{r}
+Prop_slums_latest<- Prop_slums_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+There are 120 countries in this data frame.
+
+
+Proportion of women in managerial positions (variable name: FemMngers)
+
+This potential predictor assesses whether women actually participate in decision-making levels at firms in the private sector (SDG 5.5.2).
+"This indicator refers to the proportion of females in the total number of persons employed in managerial positions. It is recommended to use two different measures jointly for this indicator: the share of females in (total) management and the share of females in senior and middle management (thus excluding junior management). The joint calculation of these two measures provides information on whether women are more represented in junior management than in senior and middle management, thus pointing to an eventual ceiling for women to access higher-level management positions." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?5.5.2-IC_GEN_MGTL)
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Prop%20Women%20in%20Management.csv"
+```
+
+
+```{r}
+WomenManagers <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+WomenManagers_recent<- WomenManagers|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+```{r}
+WomenManagers_latest<- WomenManagers_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+There are 108 countries in this data frame.
+
+
+
+Proportion of government spending which benefits the poorest 20 percent of the population (variable name: ProPoor)
+This potential predictor also deals with fiscal policy, but focuses on public spending on the social sectors (education, health, and social protection). Each of them is  a sub-series in the SDG Database, but in this exercise I use the variable combining all three elements (SDG 1.b.1).
+"Proportion of government spending on social transfers, health, and education, which benefits the poorest 20%." (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?1.b.1-SG_XPD_PR).
+
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Prop%20Govt%20Spending%20towards%20bottom%2020%20percent.csv"
+```
+
+
+```{r}
+ProPoorSpend <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+```{r}
+ProPoorSpend_recent<- ProPoorSpend|>
+   group_by(GeoAreaName) |>
+   filter(TimePeriod == max(TimePeriod))
+```
+
+```{r}
+ProPoorSpend_latest<- ProPoorSpend_recent|>
+      filter(TimePeriod >= 2018)
+```
+
+There are 58 countries in this data frame.
+
+
+Legal frameworks dealing with gender equality (variable names: LGEmpl, LGFam, LGPublic)
+
+This potential predictor provides information about legal and policy frameworks to promote and enforce gender equality (SDG 5.1.1). It is divided in four groups. The groups are: overarching legal frameworks and public life, employment and economic benefits, marriage and family life,  violence against women. I have picked up only the first three for this exercise. "The indicator is based on an assessment of legal frameworks that promote, enforce and monitor gender equality. The assessment is carried out by national counterparts, including National Statistical Offices (NSOs) and/or National Women’s Machinery (NWMs), and legal practitioners/researchers on gender equality, using a questionnaire comprising 42 yes/no questions" (https://unstats.un.org/sdgs/dataportal/SDMXMetadataPage?5.1.1-SG_LGL_GENEQEMP)
+
+For legal frameworks dealing with gender equality, all the data in the SDG database have the same structure. They have the same countries. Thus, it is easy to directly pick up the three variables in one data frame.
+
+
+```{r}
+url<-"https://raw.githubusercontent.com/Enrique01234/606-Fall-2026/refs/heads/main/Leg_Gen.csv"
+```
+
+```{r}
+Leg_Gen_All <- read_csv(file = url, show_col_types = FALSE, progress = FALSE)
+```
+
+
+There are no duplicate countries. All the data are from 2022 (there is not even a  need to include the year). Thus, there is no need to generate the data frames with latest (per country) and most recent (after 2018) data frames as with the other variables.
+
+There are 95 countries in this data frame.
+
+
+### 2.3 Combining all variables in one data frame
+
+A new data frame with all the variables is generated. It is called "Merged".
+```{r}
+Merged<- Below_median_latest
+```
+
+#### 2.3.1 Arrange the data frames
+Also, as many of the variables in the different data frames have long names, I will shorten them. Additionally, in each data frame I will change the name of the "TimePeriod" to avoid confusion. The name, in each case, will be explicitly linked to the variable. This is done in the same order as in the previous section.
+
+For Fiscal impact
+```{r}
+Fiscal_tomerge <- Fiscal_latest |>
+  rename(yearfiscal = TimePeriod)
+```
+
+
+For Labor share
+```{r}
+Labshare_tomerge <- Labshare_latest |>
+  rename(Labsh = `Labour_share_ofGDP`, yearlabsh = TimePeriod)
+```
+
+For Discrimination
+```{r}
+Discr_tomerge <- Discr_latest |>
+  rename(Discrim = Prop_felt_discr, yeardiscr = TimePeriod)
+```
+
+
+For Proportion of urban population
+```{r}
+Prop_slums_tomerge <- Prop_slums_latest |>
+  rename(slums = `Proportion of urban population living in slums (%)`, yearslums = TimePeriod)
+```
+
+
+For Proportion of women in managerial positions 
+```{r}
+WomenManagers_tomerge <- WomenManagers_latest |>
+  rename(FemMngers = `Proportion of women in managerial positions - 13th ICLS (%)`, yearFemMngers = TimePeriod)
+```
+
+
+For Proportion of government spending
+```{r}
+ProPoorSpend_tomerge <- ProPoorSpend_latest |>
+  rename(ProPoor = `ProPoorSpending`, yearProPoor = TimePeriod)
+```
+
+
+For Legislation on gender, the potential predictors are already arranged to be merged.
+
+#### 2.3.2 Joining the data frames 
+Next, in the same order, two variables from each data frame are added to "Merged":  the actual value of interest and the variable which indicates the most recent value for each variable (e.g. "yearFiscal").
+
+For Fiscal impact
+```{r}
+Merged<- Merged |> 
+  left_join(Fiscal_tomerge|> select(RedrF, yearfiscal))
+```
+
+
+For Labor share
+```{r}
+Merged<- Merged |> 
+  left_join(Labshare_tomerge|> select(Labsh, yearlabsh))
+```
+
+For Discrimination
+```{r}
+Merged<- Merged |> 
+  left_join(Discr_tomerge|> select(Discrim, yeardiscr))
+```
+
+
+For Proportion of urban population
+```{r}
+Merged<- Merged |> 
+  left_join(Prop_slums_tomerge|> select(slums, yearslums))
+```
+
+
+For Proportion of women in managerial positions
+```{r}
+Merged<- Merged |> 
+  left_join(WomenManagers_tomerge|> select(FemMngers, yearFemMngers))
+```
+
+For Proportion of government spending
+```{r}
+Merged<- Merged |> 
+  left_join(ProPoorSpend_tomerge|> select(ProPoor, yearProPoor))
+```
+
+For legislation promoting gender equality, as in the previous section, all three variables can be handled simultaneously.However, as I noticed when I tried, it did not work. The reason is that among the 95 observations in the Leg_Gen_All data frame, there are countries which are not available for the variable describing income distribution. Thus, a full join is needed. As there will be additional countries, I use a new name ("Merged_Full").
+
+
+```{r}
+Merged_Full <- Merged|>
+  full_join(Leg_Gen_All)
+```
+
+As the are no data for the variable (Below_median_latest) for some countries in the data frame, I restrict the data frame to those countries with actual observations about  income distribution
+```{r}
+Merged_Full_Below <- Merged_Full|>
+  filter(Below50M != "NA")
+```
+
+## 3 Initial Analysis
+### 3.1 Preliminary steps
+First, I explore the correlation across all the variables in the data frame using ggpairs.
+
+```{r}
+Merged_Full_Below |>
+     select(Below50M, Discrim, FemMngers, Labsh, LGEmpl, LGFam, LGPublic, ProPoor, RedrF, slums) |>
+     ggpairs()
+```
+
+In order to avoid this cardinality problem, I remove the two variables with country names and country codes. In order to keep the full data frame, I create a new one called "Merged_Full_minusGeo" 
+
+```{r}
+Merged_Full_minusGeo <- Merged_Full_Below
+```
+
+Then I remove the two variables which are creating the problem.
+```{r}
+Merged_Full_minusGeo$GeoAreaName<- NULL
+```
+
+```{r}
+Merged_Full_minusGeo$GeoAreaCode<- NULL
+```
+
+
+Next, I explore the correlations with ggpairs. As I suspected all the variables about legislation to promote gender equality would be highly correlated, I explore the correlation among them. 
+
+```{r}
+Leg_Gen_All |>
+     select(LGFam, LGPublic, LGEmpl) |>
+     ggpairs()+
+  labs(title = "Fig. 2. Correlations across gender equality variables")
+```
+
+The correlations were lower than I expected. None is above 0.5 (although all of them are statistically significant). Had they been more correlated, I thought I could use only one in the ensuing analysis. As they are not highly correlated, I include all three of them in the analysis of potential predictors using ggpairs.
+
+```{r}
+Merged_Full_minusGeo |>
+     select(Below50M, Discrim, FemMngers, Labsh, LGEmpl, LGFam, LGPublic, ProPoor, RedrF, slums) |>
+     ggpairs()+
+  labs(title = "Fig. 3. Correlations across all variables")
+```
+
+Only one variable (RedrF, which measures the redistributive impact of fiscal policy) is strongly correlated with the income distribution variable (at 0.851). The variable with the second highest correlation is the percentage of women managers (at 0.23). 
+
+None of the other potential predictors show statistically significant correlation with the income distribution variable. Additionally, there are only a few significant correlations among the potential predictors.  
+
+
+### 3.2 From simple to multivariate regression
+For the regression analysis, I will use the "forward selection" strategy, using the p-value variant (at 5%). According to the OpenIntro Statistics textbook (p. 356), this rule is more appropriate when attempting to find a good explanatory model rather than a predictive one. In this case I am more interested in finding the best explanatory model based on available data within the SDG framework and database than on the best possible predictive model (even if, as it says in the textbook, the predictive accuracy is lower than with the best predictive model).
+
+I will start with the a simple regression, using first the potential predictor showing the highest correlation in the ggpairs figure. Then, I will add, one by one, the potential predictors in order of decreasing correlation. This is the list in the proposed sequence from the ggpairs figure (accompanied in each case by the correlation in the ggpairs figure):
+ 
+ RedrF: 0.851
+ 
+ FemMngers: 0.234 
+ 
+ Discrim:-0.151 
+ 
+ LGEmpl: 0.129
+ 
+ LGFam: 0.045
+ 
+ LGPublic: 0.031 
+ 
+ Labsh: -0.029
+ 
+ Slums: 0.023
+ 
+ ProPoor: 0.019
+ 
+
+Thus, the first regression model is
+```{r}
+ m_RedrF <- lm(Below50M ~ RedrF, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrF)
+```
+
+This is a first and important result. The magnitude of the impact on the Gini coefficient of redistributive policies (RedrF) is highly correlated with the proportion of the popoulation with income below 50% of the national income median. However, due to missing data, the model only has 20 degrees of freedom.
+
+```{r}
+ggplot(data = Merged_Full_minusGeo, aes(x = RedrF, y = Below50M)) +
+  geom_count() +
+  xlab("Impact of Fiscal Redistribution") +
+  ylab("Proportion of people below half of median (%)")+
+  labs(title = "Fig. 4. Impact of fiscal policy")
+```
+
+However, this graph may exaggerate the strength of the relationship. If the axes were both started at 0, the picture is less encouraging. 
+
+```{r}
+ggplot(data = Merged_Full_minusGeo, aes(x = RedrF, y = Below50M)) +
+  geom_count() +
+  xlim (0,40) + ylim(0, 20)+
+  xlab("Impact of Fiscal Redistribution") +
+  ylab("Proportion of people below half of median (%)")+
+  labs(title = "Fig. 5. Impact of fiscal policy, alternative version")
+```
+
+As a way to check the estimated model, a graph of residuals is prepared.
+
+```{r}
+ggplot(data =  m_RedrF, aes(x = .fitted, y = .resid))+
+  geom_count()  +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Fitted values") +
+  ylab("Residuals")+
+  labs(title = "Fig. 6. Univariate regression residuals")
+```
+
+The residuals seem evenly distributed. However, the distance to 0 is larger for positive than negative residuals.
+
+A histogram can help to double-check this observation.
+
+```{r}
+ggplot(data = m_RedrF, aes(x = .resid)) +
+  geom_histogram(binwidth = 2) +
+  xlab("Residuals")+
+  labs(title = "Fig. 7. Univariate regression residuals histogram")
+```
+
+Although the residuals are centered around 0, the largest residual is almost 7.5 but the smallest on is -5.0. The histogram also makes clearer something I missed in the scatter plot: the values of the negative residuals are smaller than the positive ones, but there are more of them outside of a roughly +/- 2 boundary.
+
+
+A normal probability plot was also constructed.
+
+```{r}
+ggplot(data = m_RedrF, aes(sample = .resid)) +
+  stat_qq()+
+  labs(title = "Fig. 8. Univariate regression residuals Q-Q plot")
+```
+
+The normal probability plot is clearly far from a proper line. Nevertheless, most of the conditions for the regression are satisfied.
+
+Next, additional potential predictors are included one by one.
+
+Including the proportion of women in managerial positions
+```{r}
+ m_RedrFandFemMngers <- lm(Below50M ~ RedrF + FemMngers, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandFemMngers)
+```
+
+The variable is not statistically significant and the adjusted R-squared increased minimally. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+
+ 
+Including discrimination
+```{r}
+ m_RedrFandDiscrim <- lm(Below50M ~ RedrF + Discrim, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandDiscrim)
+```
+
+The variable is not statistically significant. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable. However, the adjusted R-squared does increase from 0.71 to 0.79. Under the R-squared rule for forward selection, this variable should be included. Nevertheless, I do not do so as I am following the p-value rule.
+
+ 
+Including the legislation to promote gender equality in emplpoyment
+```{r}
+ m_RedrFandLGEmpl <- lm(Below50M ~ RedrF + LGEmpl, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandLGEmpl)
+``` 
+  
+The variable is not statistically significant and the adjusted R-squared decreased a bit. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+ 
+ 
+Including the legislation to promote gender equality in the family
+```{r}
+ m_RedrFandLGFam <- lm(Below50M ~ RedrF + LGFam, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandLGFam)
+``` 
+
+The variable is not statistically significant and the adjusted R-squared increased minimally. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable. 
+ 
+Including the legislation to promote gender equality in public affairs
+```{r}
+ m_RedrFandLGPublic <- lm(Below50M ~ RedrF + LGPublic, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandLGPublic)
+``` 
+ 
+The variable is not statistically significant and the adjusted R-squared decreased a bit. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+ 
+ 
+Including the labor share of income
+```{r}
+ m_RedrFandLabsh <- lm(Below50M ~ RedrF + Labsh, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandLabsh)
+``` 
+ 
+The variable is statistically significant at 5% and the adjusted R-squared increased. This is an unexpected result, given the relatively low correlation of the potential predictor with the income distribution variable. Nevertheless, it should be kept in the model.
+
+ 
+Including the proportion of the population living in slums
+
+Now the slums variable is added to the model that includes both RedrF and Labsh.
+```{r}
+ m_RedrFandSlumsLabsh <- lm(Below50M ~ RedrF + slums + Labsh, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandSlumsLabash)
+```
+
+At this stage of the model selection process a common issue is  encountered. The value and significance of the coefficients change in the presence of different predictors. Moreover, the adjusted R-squared declined.
+
+Thus, given the correlation between Labsh and slums is statistically significant, albeit not large (0.384, please see ggpairs figure above), I explore including only slums.
+ 
+```{r}
+ m_RedrFandSlums <- lm(Below50M ~ RedrF + slums, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandSlums)
+``` 
+
+In this case, slums is statistically significant and the adjusted R-squared (at 0.82) is higher than the one with the three predictors or with Labsh and RedrF. Thus, as I am following the p-value rule, this is the model that is kept when I explore the next and final potential predictor. In other words, following the p-value rule I cannot keep both predictors. As I have to choose one, I choose the one that yields the highest adjusted R-squared (i.e. I am only using the adjusted R-squared to break the tie).
+
+Before adding potential predictors, it is also important to check if the following four conditions for the regression are satisfied (from OpenIntro Statistics, Diez, et al., 2019, fourth edition, p. 358):
+
+i. the variability of the residuals is nearly constant
+
+ii. the residuals of the model are normally distributed
+
+iii. the residuals are independent
+
+iv. each variable is linearly related to the outcome
+
+
+ 
+i. the variability of the residuals is nearly constant
+
+```{r}
+ggplot(data = m_RedrFandSlums, aes(x = .fitted, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Fitted values") +
+  ylab("Residuals")+
+  labs(title = "Fig. 9. Multivariate regression residuals")
+```
+
+In the scatter plot of residuals and fitted values, it can be observed that the residuals seem smaller at high fitted values. Also, there seems to be more negative residuals than positive ones. However, most of the residuals do not show any particular pattern. Thus, this condition is roughly satisfied.
+
+
+ii. the residuals of the model are normally distributed
+
+This point is explored using a histogram of the residuals.
+```{r}
+ggplot(data = m_RedrFandSlums, aes(x = .resid)) +
+  geom_histogram(binwidth = 2) +
+  xlab("Residuals")+
+  labs(title = "Fig. 10. Multivariate regression residuals histogram")
+```
+
+Although the residuals do not display a normal distribution, they are not very skewed. The condition is not satisfied.
+
+iii. the residuals are independent
+
+```{r}
+ggplot(data = m_RedrFandSlums, aes(x = RedrF, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Impact of Fiscal Redistribution") +
+  ylab("Residuals")+
+  labs(title = "Fig. 11. Regression residuals and fiscal impact")
+```
+
+While the shape of the residuals when fitted against the perception of the impact of fiscal redistributive policies shows smaller residuals at high values of the predictor, overall, the residuals seem roughly independent of the predictor values. 
+
+
+```{r}
+ggplot(data = m_RedrFandSlums, aes(x = slums, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Proportion of persons living in slums") +
+  ylab("Residuals")+
+  labs(title = "Fig. 12. Regression residuals and slums")
+```
+
+Although the positive residuals are a bit higher than the negative ones, the difference is not very big. The largest negative residuals have an absolute value around 2 while the largest positive residuals have an absolute value of 2.5.Moreover, tese higher values are present along the range of values of the predictor (from 0 to 60).
+
+Thus, the condition of independence between residuals and the predictor variables seems to hold.
+
+iv. each variable is linearly related to the outcome
+
+This has already been explored in the ggpairs figure. Only the variable RedrF is strongly correlated with the income distribution variable
+
+Although not all the conditions are properly satisfied, most are (at least approximately). Thus, the model is kept to continue with the exercise. Perhaps a better model emerges when continuing the exploration of potential predictors.
+
+Including pro-poor public spending 
+```{r}
+ m_RedrFandSlumsProPoor <- lm(Below50M ~ RedrF + slums + ProPoor, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_RedrFandSlumsProPoor)
+```
+
+The adjusted R-squared of this model is high (at 0.9). However, the added variable (ProPoor) is not statistically significant. Also, given the model selection strategy applied here is based on p-values, for consistency, only RedrF and slums are kept.
+
+A further conceptual consideration makes me feel inclined towards keeping the model with only two predictors. Including less predictors is more parsimonious.
+
+This is a second important result. A multivariate model that seems to work has been found. As it was discussed above, this model roughly satisfies most conditions for the regressions. However, 92 countries were not included due to missing data.
+
+### 3.3 Two further analyses
+
+As mentioned in the introduction, one of my objectives is to explore non-linearity. This topic is addressed in the next two sections: one dealing with interaction effects and another one on logistic regression.
+
+
+#### 3.3.1 Interaction effects
+
+In order to explore the possibility that additional variables, besides "adding" to the effect of RedrF to predict the income distribution variable,  may have an effect by multiplying the impact of RedrF, I explore, one by one, all possible  basic interaction models. I.e. models where a multiplicative term is added. The multiplicative term is of the form: RedrF * AdditionalVariable
+
+I start by modifying the model that works best so far. An additional term made of RedrF * slums is included.
+```{r}
+ m_INTRedrFandSlums <- lm(Below50M ~ RedrF + slums+  RedrF * slums, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandSlums)
+```
+
+In this case, the multiplicative term is not statistically significant. Moreover, it has taken away the significance of the variable slums. The adjusted R-squared declined marginally.
+
+Then, sequentially, the other interaction terms are introduced one by one. 
+
+Introducing the labor share of income
+```{r}
+ m_INTRedrFandLabsh <- lm(Below50M ~ RedrF + + Labsh + RedrF * Labsh, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandLabsh)
+```
+
+
+Introducing pro-poor public spending
+```{r}
+ m_INTRedrFandProPoor <- lm(Below50M ~ RedrF + ProPoor + RedrF * ProPoor, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandProPoor)
+```
+
+
+
+Introducing legislation to promote gender equality in public affairs
+```{r}
+ m_INTRedrFandLGPublic <- lm(Below50M ~ RedrF + LGPublic+ RedrF * LGPublic, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandLGPublic)
+```
+
+Introducing legislation to promote gender equality in family life
+```{r}
+ m_INTRedrFandLGFam <- lm(Below50M ~ RedrF + LGFam + RedrF * LGFam, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandLGFam)
+```
+
+Introducing legislation to promote gender equality in employment
+```{r}
+ m_INTRedrFandLGEmpl <- lm(Below50M ~ RedrF + LGEmpl + RedrF * LGEmpl, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandLGEmpl)
+```
+
+As this is the first model in which a predictor satisfies the p-value rule, it is a promising model. Consequently, it is also important to check if the following four conditions for the regression are satisfied:
+
+ 
+i. the residuals of the model are normally distributed.
+
+This point is further explored using a histogram of the residuals.
+```{r}
+ggplot(data = m_INTRedrFandLGEmpl, aes(x = .resid)) +
+  geom_histogram(binwidth = 2) +
+  xlab("Residuals")+
+  labs(title = "Fig. 13. Interaction effect regression residuals histogram")
+```
+
+Although there are gaps in the distribution, the residuals roughly display a normal distribution. The condition is satisfied.
+
+ii. the variability of the residuals is nearly constant
+
+
+```{r}
+ggplot(data = m_INTRedrFandLGEmpl, aes(x = .fitted, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Fitted values") +
+  ylab("Residuals")+
+  labs(title = "Fig. 14. Interaction effect regression residuals")
+```
+
+There seems to be more negative residuals than positive ones. However, most of the residuals do not show any particular pattern. Thus, this condition is roughly satisfied.
+
+iii. the residuals are independent
+
+```{r}
+ggplot(data = m_INTRedrFandLGEmpl, aes(x = RedrF, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Impact of Fiscal Redistribution") +
+  ylab("Residuals")+
+  labs(title = "Fig. 15. Interaction effect regression residuals and fiscal impact")
+```
+
+Except for a few cases, the residuals seem roughly independent of the impact of fiscal redistributive policie. 
+
+
+```{r}
+ggplot(data = m_INTRedrFandLGEmpl, aes(x = LGEmpl, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Legislation to prevent gender discrimination in employment") +
+  ylab("Residuals")+
+  labs(title = "Fig. 16. Interaction effect regression residuals and gender legislation")
+```
+
+The residuals seem independent of the predictor measuring legislation promoting gender equality in employment.
+
+
+```{r}
+ggplot(data = m_INTRedrFandLGEmpl, aes(x = RedrF * LGEmpl, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Interaction term") +
+  ylab("Residuals")+
+  labs(title = "Fig. 17. Interaction effect regression residuals and multiplicative term")
+```
+
+The condition of independence between residuals and the interaction term of the predictor variables seems to hold.
+
+iv. each variable is linearly related to the outcome
+
+This has already been explored in the ggpairs figure. Only the variable RedrF is strongly correlated with the income distribution variable
+
+Overall, most of the conditions seem to be satisfied.
+
+Thus, this is a third interesting result. An interaction effects model that seems to work has been found. It even has a good adjusted R-squared (0.758). It is picked up below for discussion, after exploring a few more basic interaction models. However, 86 countries were excluded from the regression due to missing data.
+
+
+Introducing discrimination 
+```{r}
+ m_INTRedrFandDiscrim <- lm(Below50M ~ RedrF + Discrim + RedrF * Discrim, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandDiscrim)
+```
+
+
+Introducing the proportion of female managers
+```{r}
+ m_INTRedrFandFemMngers <- lm(Below50M ~ RedrF + FemMngers + RedrF * FemMngers, data = Merged_Full_minusGeo)
+```
+
+```{r}
+summary(m_INTRedrFandFemMngers)
+```
+
+Only one model seemed promising. I could have tried adding all possible combinations to that model. It seemed unnecessary for the purpose of the exercise. I just wanted to explore if there was a possibility of a non-linear effect. It is possible. It could be pursued further but, in this case, I prefer to explore non-linearity with a  logistic model.
+
+
+#### 3.3.2 Logistic model
+In the textbook, two condition for logistic regressions are mentioned:
+
+i. Each outcome Yi is independent of the other outcomes.
+
+ii. Each predictor xi is linearly related to logit(pi) if all other predictors are held constant.
+
+As the outcomes of the income distribution depends on contextual, idiosyncratic, and national policy elements, the is little expectation the outcomes across countries woudl be correlated..
+
+However, regarding the second condition, few of the potential predictors are linearly related to the income distribution variable. In spite of this rather ambivalent result, I continue with the exercise.
+
+I have found the formula for estimating the logistic regression when the outcome variable is not binomial by searching in Goggle: "logit in r family type". The website I found and used is:
+Formula from : https://stat.ethz.ch/R-manual/R-patched/library/stats/html/family.html
+
+
+```{r}
+L_m_RedrF <- glm(Below50M ~ RedrF, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrF)
+```
+
+This is a promising result. The magnitude of the impact on the Gini coefficient of redistributive policies is highly correlated with the share of of income going to the bottom 50% of the income distribution. This results is consistent with the one using the linear regression model. The Akaike Information Criterion (AIC), which plays a role similar to the adjusted R-square in linear models, is 109.98. Although I am using the p-value rule, the value of the AIC of this model will be used as a benchmark to reflect upon other models below.
+
+This promising result is followed by exploring if it can be improved when adding other predictors. 
+
+Incorporating the proportion of female managers
+```{r}
+L_m_RedrFandFemMngers <- glm(Below50M ~ RedrF + FemMngers, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandFemMngers)
+```  
+
+
+
+The variable is not statistically significant and the AIC is minimally lower (102.37) than in the benchmark model. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+
+ 
+Incorporating discrimination
+```{r}
+L_m_RedrFandDiscrim <- glm(Below50M ~ RedrF + Discrim, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandDiscrim)
+```
+
+The variable is not statistically significant. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable. However, the AIC does decrease from 109.89 to 49.083. In spite of this improvement, this variable is not included as I am following the p-value rule.
+
+ 
+Incorporating legal frameworks dealing with gender equality in employment
+```{r}
+L_m_RedrFandLGEmpl <- glm(Below50M ~ RedrF + LGEmpl, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+
+```{r}
+summary(L_m_RedrFandLGEmpl)
+``` 
+  
+The variable is not statistically significant and the AIC is lower than in the benchmark model. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+ 
+Incorporating the legal frameworks dealing with gender equality in family life
+```{r}
+L_m_RedrFandLGFam <- glm(Below50M ~ RedrF + LGFam, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandLGFam)
+``` 
+
+The variable is not statistically significant and the AIC is lower than in the benchmark model. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable. 
+Incorporating Legal frameworks dealing with gender equality in public affairs
+```{r}
+L_m_RedrFandLGPublic <- glm(Below50M ~ RedrF + LGPublic, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandLGPublic)
+``` 
+ 
+The variable is not statistically significant and the AIC is lower than in the benchmark model. This is an expected result, given the relatively low correlation of the potential predictor with the income distribution variable.
+ 
+ 
+Incorporating the labor share of national income
+```{r}
+L_m_RedrFandLabsh <- glm(Below50M ~ RedrF + Labsh, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandLabsh)
+``` 
+ 
+The variable is statistically significant at 5% and the AIC (at 64.114) is much lower than in the benchmark model. This is an unexpected result, given the relatively low correlation of the potential predictor with the income distribution variable. Nevertheless, it should be kept in the model.
+
+ 
+Incorporating the proportion the proportion of the population living in slums
+
+Now the slums variable is added to the model that includes both RedrF and Labsh.
+```{r}
+L_m_RedrFandSlumsLabsh <- glm(Below50M ~ RedrF + slums + Labsh, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandSlumsLabsh)
+```
+
+At this stage of the model selection process a similar issue as the one encountered a when dealing with linear regression models. The value and significance of the coefficients change in the presence of different predictors. Moreover, the AIC declined compared to the benchmark model.
+
+As it was done above, I tried using only slums.
+```{r}
+L_m_RedrFandSlums <- glm(Below50M ~ RedrF + slums, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandSlums)
+``` 
+
+In this case, slums is statistically significant but the AIC is higher (at 86.732) than the one with Labsh (at 64.114). It is also higher than when the three predictors or included (which is at 57.896).  Thus, unlike in the liner model, both the p-value and the AIC rules point towards preferring the model with Labsh than with slums. Thus, moving ahead with the forward selection strategy the variable slums is not kept in the model.
+
+As this is a promising model, it is also important to check if the conditions for the regression are satisfied
+
+i. the residuals of the model are normally distributed.
+
+This point is explored using a histogram of the residuals.
+```{r}
+ggplot(data = L_m_RedrFandLabsh, aes(x = .resid)) +
+  geom_histogram(binwidth = 2) +
+  xlab("Residuals")+
+  labs(title = "Fig. 18. Logistic regression residuals histogram")
+```
+
+The residuals do not display a normal distribution. The condition is not satisfied.
+
+ii. the variability of the residuals is nearly constant
+
+```{r}
+ggplot(data = L_m_RedrFandLabsh, aes(x = .fitted, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Fitted values") +
+  ylab("Residuals")+
+  labs(title = "Fig. 19. Logistic regression residuals")
+```
+
+There seems to be more negative residuals than positive ones. However, there does not seem to be a particular pattern. Thus, this condition is satisfied.
+
+iii. the residuals are independent
+```{r}
+ggplot(data = L_m_RedrFandLabsh, aes(x = RedrF, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Impact of Fiscal Redistribution") +
+  ylab("Residuals")+
+  labs(title = "Fig. 20. Logistic regression residuals and fiscal impact")
+```
+
+The residuals seem roughly independent of the fiscal impact values. 
+
+
+```{r}
+ggplot(data = L_m_RedrFandLabsh, aes(x = Labsh, y = .resid)) +
+  geom_count() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  xlab("Percenage of population living in slums") +
+  ylab("Residuals")+
+  labs(title = "Fig. 21. Logistic regression residuals and population in slums")
+```
+
+Again, there does not seem to be discernible pattern among the residuals.
+
+Thus, the condition of independence between residuals and the predictor variables seems to hold.
+
+iv. each variable is linearly related to the outcome
+
+This has already been explored in the ggpairs figure. Only the variable RedrF is strongly correlated with the income distribution variable
+
+This is a fourth important result. A multivariate, non-linear model that seems to work has been found. However, 83 countries were not included due to mmissing data.
+
+Incoporating pro-poor public spending 
+```{r}
+L_m_RedrFandLabshProPoor <- glm(Below50M ~ RedrF + Labsh + ProPoor, data = Merged_Full_minusGeo, family = gaussian(link = "identity"))
+```
+
+```{r}
+summary(L_m_RedrFandLabshProPoor)
+```
+
+The AIC of this model is low (at 39.24). However, the added variable (ProPoor) is not statistically significant. Also, now none of the three variables is statistically significant (all of them fail to pass the p-value rule). Thus, given the model selection strategy applied here is based on p-values, for consistency, only RedrF and Labsh are kept.
+
+
+
+## 4 Conclusions and ideas for further work
+
+As a summary and conclusion of this exercise, four important results, which build on each other are presented below.
+
+I was able to find a reasonable, univariate model explaining three quarters of the variation of the proportion of the population with income below 50 percent of the median of national income. The predictor variable in this model is the impact of fiscal taxes and transfers.
+
+Below50M hat = -10.3 + 0.6 * RedrF 
+
+A second model builds on this model by incorporating a second predictor, becoming a multivariate model. The additional predictor is the proportion of the population living in slums. This model explains 83 per cent of the variation of the proportion of the population with income below 50 percent of the median of national income.
+
+Below50M hat = - 5.8 + 0.5 * RedrF - 0.06 * slums
+
+A third results is that a multivariate model with interaction effects also explains a high percentage (76 percent) of the variation of the proportion of the population with income below 50 percent of the median of national income. Interestingly, while this model incorporates an additional variable (and a corresponding interaction effect), it is a different predictor from the previous multivariate model.
+
+Below50M hat = 47.5 + 1.6 * RedrF + 0.5 * LGEmpl - 0.01 * (RedrF* LGEmpl)
+
+The fourth model is non-linear. It is a logistic regression.
+
+Log (Below50M hat/(1-Below50M)) = -1.6 + 0.5 * RedrF + 0.2 * Labsh 
+
+For this model while the AIC was among the lowest of the non-linear models, it cannot really be compared with the R-squared of the other models, precisely because it is not a linear model. 
+
+A summary conclusion is that the effect of tax and transfers (redistributive) fiscal policies is always significant. Depending on the slope of each model the impact is between 0.6 and 1.6. I.e. a change of a unit in the difference between the pre-and post-fiscal policy Gini Index increases the share of the population living below half of the median of national income by 0.6 - 1.6 percentage points.
+
+While the coefficient in the logistic regression is slightly lower (at 0.5), it is not a slope. Thus,it cannot be compared directly with the other coefficients.
+
+Moreover, highlighting the importance of redistributive policies, the additional predictors in the other three models are always different. Furthermore, the values of their slopes (or coefficient in the case of the logistic regression) is small and practically not significant, even if they are statistically significant.
+
+Additionally, I would like to comment on a few possible lines of further work to expand and strengthen the exercise and the results:
+
+I could use other indicators for income distribution. Good candidates could be the Palma Index or the Vast Majority Index.
+
+I could also redo the models with the interaction effect using only the interaction term . In other words, instead of estimating a model generically written as:
+
+Below50M hat = Constant + Coefficient1 * X1 + Coefficient2 * X2 + Coefficient3 *(X1* X2)
+
+I could estimate:
+
+Below50M hat = Constant + Coefficient1 * X1 + Coefficient3 *(X1* X2)
+
+or
+
+Below50M hat = Constant +  Coefficient3 *(X1* X2)
+
+Another extension could be to use the "backward elimination" approach instead of the "forward selection" one as a model selection strategy. It could lead to a different model specification.
+
+I could also explore more combinations. However, it may not be be very interesting, given the preference for parsimony. 
+
+Another possibility is to combine the two exercises. In other words, I could try logistic models with interaction effects.
+
+Finally, there are two options to deal with the major limitation of these results: the relatively small number of observations included in the models. One of them is to try Bayesian regressions while a second one could be to use Multivariate Imputation by Chained Equations (MICE) to fill in the missing data.
